@@ -1,6 +1,6 @@
 """Train the tokenizer and the model, compare with n-gram baselines, and export results for the demo page.
 
-    python train.py            # about ten minutes on a laptop CPU; writes out/ and docs/data.json
+    python train.py            # 15 to 40 minutes on a laptop CPU; writes out/ and docs/data.json
 """
 import json
 import math

@@ -1,22 +1,26 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mini GPT From Scratch</title>
-<meta name="description" content="A small GPT written from scratch: BPE tokenizer, causal self-attention, training and sampling.">
+<title>Mini GPT From Scratch · S Harshni</title>
+<meta name="description" content="A one-million-parameter GPT written from scratch in PyTorch, running live in your browser: BPE tokenizer, causal self-attention, sampling.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<a class="skip" href="#main">Skip to content</a>
 <div class="wrap">
   <header class="top">
-    <div><h1>Mini GPT From Scratch</h1><p class="lede" id="lede">Loading…</p></div>
-    <div class="actions"><button class="ghost" type="button" id="theme">Dark mode</button>
+    <div><p class="kicker">Folio · a language model, hand-built</p><h1>Mini GPT <em>From Scratch</em></h1><p class="lede" id="lede">Loading…</p></div>
+    <div class="actions"><button class="ghost" type="button" id="theme">Light mode</button>
       <a class="ghost" href="https://github.com/S-Harshni/Mini-GPT-From-Scratch">Source on GitHub</a></div>
   </header>
   <main id="main"></main>
   <footer class="foot" id="foot"></footer>
 </div>
+<script src="gpt.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
