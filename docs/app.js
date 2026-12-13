@@ -18,27 +18,6 @@ function s(tag, attrs, parent, text) {
 }
 const nf = new Intl.NumberFormat('en-GB');
 
-// Byte-pair encoding in the browser, replaying the merges the Python tokenizer learned.
-function makeTokenizer(merges) {
-  const rank = new Map(merges.map(([a, b], i) => [a + ',' + b, i]));
-  const vocab = [...Array(256)].map((_, i) => [i]);
-  merges.forEach(([a, b]) => vocab.push(vocab[a].concat(vocab[b])));
-  const bytes = new TextEncoder(), text = new TextDecoder();
-  function word(w) {
-    let ids = [...bytes.encode(w)];
-    while (ids.length > 1) {
-      let best = Infinity, at = -1;
-      for (let i = 0; i < ids.length - 1; i++) { const r = rank.get(ids[i] + ',' + ids[i + 1]); if (r !== undefined && r < best) { best = r; at = i; } }
-      if (at < 0) break;
-      const a = ids[at], b = ids[at + 1], out = [];
-      for (let i = 0; i < ids.length; i++) { if (i < ids.length - 1 && ids[i] === a && ids[i + 1] === b) { out.push(256 + best); i++; } else out.push(ids[i]); }
-      ids = out;
-    }
-    return ids;
-  }
-  return { encode: t => (t.match(/\s*\S+|\s+$/g) || []).flatMap(word), show: id => text.decode(new Uint8Array(vocab[id])) };
-}
-
 function lossChart(box, curve) {
   const W = box.clientWidth, H = 260, m = { l: 44, r: 14, t: 12, b: 28 };
   box.replaceChildren();
@@ -55,9 +34,72 @@ function lossChart(box, curve) {
   }
 }
 
+
+// Live generation: fetch the exported weights once, then sample token by token in the page.
+function generatorCard(tok) {
+  const prompt = h('textarea', { id: 'prompt', 'aria-label': 'Prompt' }); prompt.value = 'ROMEO:';
+  const out = h('pre', { class: 'gen-out', 'aria-live': 'polite', id: 'gen-out' });
+  const status = h('p', { class: 'sub', id: 'gen-status', text: 'Weights load when you first press Generate (about 3.7 MB).' });
+  const slider = (id, label, min, max, stepv, value, fmt) => {
+    const input = h('input', { type: 'range', id, min, max, step: stepv, value });
+    const val = h('output', { for: id, text: fmt(+value) });
+    input.addEventListener('input', () => { val.textContent = fmt(+input.value); });
+    return [h('label', { class: 'knob', for: id }, h('span', { text: label }), val, input), input];
+  };
+  const [tK, temp] = slider('temp', 'Temperature', 0, 1.5, 0.05, 0.8, v => v === 0 ? '0 (greedy)' : v.toFixed(2));
+  const [kK, topk] = slider('topk', 'Top-k', 0, 200, 5, 0, v => v === 0 ? 'off' : String(v));
+  const [pK, topp] = slider('topp', 'Top-p', 0.1, 1, 0.05, 0.9, v => v >= 1 ? 'off' : v.toFixed(2));
+  const [nK, len] = slider('len', 'New tokens', 20, 300, 10, 120, v => String(v));
+  const seed = h('input', { type: 'number', id: 'seed', min: 0, value: 0, inputmode: 'numeric' });
+  const seedK = h('label', { class: 'knob', for: 'seed' }, h('span', { text: 'Seed' }), seed);
+  const go = h('button', { class: 'primary', type: 'button', id: 'generate', text: 'Generate' });
+  const stop = h('button', { class: 'ghost', type: 'button', id: 'stop', text: 'Stop', disabled: 'disabled' });
+  let model = null, running = false;
+  async function load() {
+    if (model) return model;
+    status.textContent = 'Loading weights…';
+    const [m, bin] = await Promise.all([fetch('model/model.json'), fetch('model/model.bin')]);
+    if (!m.ok || !bin.ok) throw new Error(`could not load the weights (HTTP ${m.ok ? bin.status : m.status})`);
+    model = MiniGPT.loadModel(await m.json(), await bin.arrayBuffer());
+    return model;
+  }
+  go.addEventListener('click', async () => {
+    if (running) return;
+    const ids = tok.encode(prompt.value);
+    if (!ids.length) { status.textContent = 'Type a prompt first.'; prompt.focus(); return; }
+    running = true; go.disabled = true; stop.disabled = false; out.classList.add('busy');
+    try {
+      const mdl = await load();
+      out.textContent = prompt.value;
+      const opts = { temperature: +temp.value, topK: +topk.value, topP: +topp.value, seed: +seed.value || 0 };
+      const it = MiniGPT.generate(mdl, ids, +len.value, opts), made = [], t0 = performance.now();
+      for (const id of it) {
+        if (!running) break;
+        made.push(id);
+        out.textContent = prompt.value + tok.decode(made);
+        status.textContent = `${made.length} tokens · ${(made.length / ((performance.now() - t0) / 1000)).toFixed(0)} tokens per second, in this browser`;
+        await new Promise(r => setTimeout(r, 0));   // let the page paint between tokens
+      }
+      status.textContent += running ? ' · done' : ' · stopped';
+    } catch (e) {
+      status.textContent = 'Generation failed: ' + e.message;
+    } finally {
+      running = false; go.disabled = false; stop.disabled = true; out.classList.remove('busy');
+    }
+  });
+  stop.addEventListener('click', () => { running = false; });
+  return h('figure', { class: 'card wide gen' },
+    h('div', { class: 'card-head' }, h('div', {}, h('h3', { text: 'Write with the model' }),
+      h('p', { class: 'sub', text: 'The trained weights run in your browser in plain JavaScript; no server, no API. Expect Shakespeare-shaped text, not sense.' }))),
+    h('div', { class: 'gen-grid' }, h('div', { class: 'gen-left' }, prompt, h('div', { class: 'knobs' }, tK, kK, pK, nK, seedK),
+      h('div', { class: 'row' }, go, stop)), h('div', { class: 'gen-right' }, out, status)));
+}
+
 (async function main() {
-  const D = await (await fetch('data.json')).json();
-  const tok = makeTokenizer(D.merges), c = D.config;
+  let D;
+  try { const r = await fetch('data.json'); if (!r.ok) throw new Error('HTTP ' + r.status); D = await r.json(); }
+  catch (e) { document.getElementById('lede').textContent = 'Could not load the results file (' + e.message + '). Serve the docs folder over HTTP.'; return; }
+  const tok = MiniGPT.makeTokenizer(D.merges), c = D.config;
   document.getElementById('lede').textContent =
     `A ${nf.format(D.parameters)}-parameter transformer language model with its own byte-pair tokenizer, written and trained from scratch in PyTorch on a laptop CPU.`;
   document.getElementById('foot').textContent = `Training text: ${D.corpus.name} (public domain), ${nf.format(D.corpus.characters)} characters. Built by S Harshni.`;
@@ -96,6 +138,7 @@ function lossChart(box, curve) {
       ['Training', `${Math.round(D.training.seconds / 60)} min`, `${nf.format(D.training.steps)} steps on CPU, best at step ${nf.format(D.best.step)}`],
     ].map(([l, v, n]) => h('div', { class: 'tile' }, h('div', { class: 'label', text: l }), h('div', { class: 'value', text: v }), h('div', { class: 'note', text: n })))),
     h('div', { class: 'grid' },
+      generatorCard(tok),
       h('figure', { class: 'card wide' }, h('div', { class: 'card-head' }, h('div', {}, h('h3', { text: 'Tokenizer playground' }), h('p', { class: 'sub', text: 'Type anything. The text is split by the byte-pair merges learned from the training text; hover a token for its id.' }))), input, out, count),
       h('figure', { class: 'card' }, h('div', { class: 'card-head' }, h('div', {}, h('h3', { text: 'Loss during training' }), h('p', { class: 'sub', text: 'Cross-entropy by step. The gap that opens between the lines is the model starting to memorise a small corpus.' }))),
         h('div', { class: 'legend' }, h('span', {}, h('i', { style: 'background:var(--series-1)' }), 'Training'), h('span', {}, h('i', { style: 'background:var(--series-2)' }), 'Validation')), chart),

@@ -8,3 +8,6 @@ data/raw/
 *.duckdb.wal
 data/lakehouse/
 out/
+.venv-conda/
+node_modules/
+test-results/
